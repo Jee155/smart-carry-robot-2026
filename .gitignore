@@ -96,3 +96,28 @@ desktop.ini
 
 # ---------- ★私人财务：绝不公开（含公司名 / 金额 / 发票号）----------
 工创赛开票/
+
+# ============================================================
+# ★2026-11-27：上位机YOLO开发 —— 只入库【代码】，其余全部排除
+#   实测该目录 4.67 GB，其中 99% 是虚拟环境/依赖缓存/采集数据/模型权重。
+#   真正要入库的代码只有 54 个文件（约 0.9 MB）。
+# ============================================================
+上位机YOLO开发/.venv*/
+上位机YOLO开发/.uv*/
+上位机YOLO开发/.uv-cache/
+上位机YOLO开发/.cache-wheels/
+上位机YOLO开发/.mypy_cache/
+上位机YOLO开发/.pytest_cache/
+上位机YOLO开发/.ruff_cache/
+上位机YOLO开发/capture_data/
+上位机YOLO开发/runs/
+上位机YOLO开发/models/
+上位机YOLO开发/weights/
+上位机YOLO开发/data/
+上位机YOLO开发/doc/*.png
+上位机YOLO开发/doc/*.jpg
+上位机YOLO开发/tools/e2e/
+*.pt
+*.onnx
+*.engine
+*.db

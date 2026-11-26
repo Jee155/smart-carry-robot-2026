@@ -34,7 +34,33 @@ CMD_MOTION_RUN = 0x24
 # 旧命令（沿用）
 CMD_MOVE_X_CM = 0x01        # 前后（+ 前进）
 CMD_MOVE_Y_CM = 0x02        # 左右（★负=右移，见下方 _RIGHT_SIGN；以固件 chassis.c 为准）
+# ★2026-09-29 新增：**毫米级**平移。固件 protocol_and_main.c 早就实现了（0x05/0x06），
+#   只是上位机一直没用。为什么需要它：cm 版是 int8 整厘米，而 `move()` 里还 `abs(int(cm))`
+#   截断 —— 想挪 0.5cm 会变成"挪 0cm"，车一动不动；对中只能精确到 ±1cm。
+#   mm 版是 int8 毫米（±127mm），对中能到 ±1mm。
+CMD_MOVE_X_MM = 0x05        # 前后（buf[1] = int8 毫米）
+CMD_MOVE_Y_MM = 0x06        # 左右（buf[2] = int8 毫米，符号规则与 CM 版一致）
+# ★2026-09-29 新增：**0.1° 精度**旋转（固件 0x0E）。
+#   为什么需要：0x03 是 int8 **整度**，闭环每轮最小只能修 1° —— 实车跑图十几次
+#   转向后车头会累积出明显歪斜。这条把分辨率提到 0.1°。
+#   字段：buf[1..2] = 16 位**大端**，单位 0.1°（例 90.5° → 905；范围 ±3276.7°）。
+#   ⚠️ 电机 1 步 = 1/36.34 = 0.0275°，所以 0.1° 已接近机械极限，够用。
+CMD_ROTATE_MDEG = 0x0E      # 旋转（buf[1..2] = int16 大端，0.1°）
 CMD_ROTATE_DEG = 0x03
+# ★2026-11-19 新增：用本组固件**已有**的 0x25 精细旋转（int32 大端，1/100°）。
+#   为什么加它（现场实测的两个硬伤）：
+#     ① 本组固件 `26091601TEST` **没有 0x0E**（只有 0x03 和 0x25），
+#        所以 SPIN_USE_MDEG 只能是 False → 旋转退回 0x03 的 **int8 整度**。
+#     ② 0x03 的两个后果：
+#        · 上限 ±127° —— 陀螺闭环那条路一次可能要发 180°（avoid_runner.py 的
+#          `min(180.0 if can_mdeg else 90.0, ...)`），`_i8(180)` 直接 PackError 崩掉；
+#        · `abs(int(deg))` 整度截断 —— 残差 0.6° 会被截成 0（车不动），
+#          所以 `SPIN_TOL_DEG = 0.3` 永远达不到，闭环 3 轮后报失败。
+#   ⇒ 换 0x25：int32 范围（±327°）+ 1/100° 分辨率，
+#      180° 一次发得出去，闭环能真正收敛到 ±0.3° 以内。
+#   字段：buf[3..6] = 32 位**大端**，单位 1/100 度（90.5° → 9050）；
+#         正 = 逆时针（CCW），与 0x03 的"cw 传负值"同一套。
+CMD_ROTATE_CDEG = 0x25
 CMD_SHOW_QR = 0x04
 CMD_TTL_M1 = 0x10           # 伸缩轴
 CMD_TTL_M23 = 0x11          # 龙门双轴
@@ -42,6 +68,12 @@ CMD_TTL_M4 = 0x12           # base 轴
 CMD_PLACE = 0x13            # 内建放料动作组
 CMD_GRIP = 0x14             # 夹爪(★舵机): buf[1]=0 开 / 1 闭
 CMD_GRIP_ANG = 0x15         # 夹爪(★舵机) 任意角度: buf[1]=0~255°
+# ★2026-11-19 补：`run_group()` 第 389 行一直引用 `CMD_GRAB_VEH`，但这个常量
+#   **从来没定义过** —— 只要执行到「去车载物架夹料」(BUILTIN_GRAB_VEH / 0x16)
+#   就抛 `NameError: name 'CMD_GRAB_VEH' is not defined`，
+#   异常直接把整个动作组打断（现场表现：报错后"动作都没有进行"）。
+#   固件侧对应 `car_config.h` 的 `CMD_TTL_GRAB_VEH = 0x16`。
+CMD_GRAB_VEH = 0x16         # 去车载物架夹料动作组: buf[1]=物架位 1/2/3
 
 # 0x21 子类型
 _STEP_CLEAR = 0
@@ -146,8 +178,50 @@ def pack_move_y_cm(cm):
     return frame(CMD_MOVE_Y_CM, 0, _i8(cm))
 
 
+def pack_move_x_mm(mm):
+    """毫米级前后（0x05）。量程 ±127mm，比 cm 版精细 10 倍 —— 对中用它。"""
+    return frame(CMD_MOVE_X_MM, _i8(mm))
+
+
+def pack_move_y_mm(mm):
+    """毫米级左右（0x06）。"""
+    return frame(CMD_MOVE_Y_MM, 0, _i8(mm))
+
+
 def pack_rotate_deg(deg):
     return frame(CMD_ROTATE_DEG, 0, 0, _i8(deg))
+
+
+def pack_rotate_mdeg(mdeg):
+    """**0.1° 精度**旋转（0x0E）：buf[1..2] = int16 **大端**，单位 0.1°。
+
+    ★为什么要它：0x03 是 int8 整度，`abs(int(deg))` 会把 0.6° 截成 0（车不动），
+      闭环每轮最小只能修 1° —— 实车跑图十几次转向后车头会累积歪斜。
+    ⚠️ 范围 ±32767（即 ±3276.7°），超了直接报错而不是静默截断。
+    """
+    value = int(round(mdeg))
+    if not -32768 <= value <= 32767:
+        raise PackError("旋转量超 int16 范围: %d（上限 ±3276.7°）" % value)
+    return frame(CMD_ROTATE_MDEG, (value >> 8) & 0xFF, value & 0xFF)
+
+
+def pack_rotate_cdeg(cdeg):
+    """**1/100° 精度**旋转（0x25）：buf[3..6] = int32 **大端**，单位 0.01°。
+
+    ★为什么需要它（见上面 CMD_ROTATE_CDEG 的注释）：
+        0x03 是 int8 整度，上限 ±127°、且 0.6° 会被截成 0，
+        ⇒ 陀螺闭环既发不了 180°、也修不到 0.3° 以内。
+        换成 1/100° 后，`spin_relative()` 的残差补转能真正生效。
+
+    ★符号：**正 = 逆时针（CCW）**，与 0x03 的"cw 传负值"同一套
+            （`_SPIN_SIGN = {"cw": -1, "ccw": +1}`）。
+    ★范围：int32（±2147483647）⇒ 实际受固件 `Chassis_Rotate_cdeg` 的 ±235° 钳位。
+    """
+    v = int(round(float(cdeg)))
+    v = max(-2147483648, min(2147483647, v))
+    u = v & 0xFFFFFFFF
+    return frame(CMD_ROTATE_CDEG, 0, 0,
+                 (u >> 24) & 0xFF, (u >> 16) & 0xFF, (u >> 8) & 0xFF, u & 0xFF, 0)
 
 
 def pack_grip(close_):
@@ -193,6 +267,21 @@ def pack_show_qr(code):
 # ⚠️ 原先这里写成 _RIGHT_SIGN=+1、cw=+1 → "右移"发正值 → 车实际**左移**（已实测暴露），现已修正。
 _RIGHT_SIGN = -1                       # 右移 = 发负值
 _SPIN_SIGN = {"cw": -1, "ccw": +1}     # 顺时针(CW)=负值；逆时针(CCW)=正值
+
+#: ★是否用 **0.1° 精度**的旋转命令（0x0E）。
+#:   ⚠️ 需要下位机已烧 **2026-09-29 之后**的固件（含 `CMD_ROTATE_MDEG`）。
+#:      老固件不认 0x0E，会把它当未知包丢掉 → `spin()` 的 ACK 会超时。
+#:   ⇒ 升级顺序：**先烧固件，再更新上位机**；万一顺序反了、转向开始超时，
+#:      把这里改成 `False` 即可立刻回退到老的整度命令（0x03）。
+SPIN_USE_MDEG = False
+
+#: ★是否用 **1/100° 精度**的旋转命令（0x25，本组固件已有）。
+#:   ChatGPT/需求方 2026-11-19：本组固件没有 0x0E，所以 SPIN_USE_MDEG 只能是 False；
+#:   但 0x25（`CMD_ROTATE_CDEG`）在固件里早就加好了并实测过（闭环 −20° 收敛到 −19.99°），
+#:   **优先级：CDEG > MDEG > DEG**。它同时解决"180° 超 int8"和"整度截断"两个问题。
+#:   ⚠️ 需要下位机固件含 `CMD_ROTATE_CDEG = 0x25`（本工程 26091601TEST 有）。
+#:      如果换了别的老固件、转向开始 ACK 超时，把这里改成 False 即可退回 0x03。
+SPIN_USE_CDEG = True
 
 
 class LowerBase:
@@ -324,7 +413,55 @@ class LowerBase:
             return self.send(pack_move_y_cm(-_RIGHT_SIGN * cm), timeout=10.0)
         raise PackError("未知方向: %r" % direction)
 
+    def move_mm(self, direction, mm):
+        """**毫米级**平移（direction: fwd/back/left/right；mm 正数）。
+
+        与 `move()`（厘米版）的区别只有协议命令码：cm 走 0x01/0x02、mm 走 0x05/0x06，
+        符号规则完全一致（右移照样过 `_RIGHT_SIGN`）。
+
+        ★为什么要它：cm 版最后是 `abs(int(cm))`，**0.5cm 会被截成 0 → 车不动**；
+        对中这种微调必须用 mm，否则永远只能精确到 ±1cm。
+        ⚠️ 量程 ±127mm（int8 字段）；长距离移动仍走 cm 版。
+        """
+        d = str(direction).lower()
+        mm = abs(int(mm))
+        if mm > 127:
+            raise PackError("毫米位移超 int8 范围: %d（上限 ±127mm）" % mm)
+        if d in ("fwd", "forward", "front"):
+            return self.send(pack_move_x_mm(+mm), timeout=10.0)
+        if d in ("back", "backward", "rear"):
+            return self.send(pack_move_x_mm(-mm), timeout=10.0)
+        if d == "right":
+            return self.send(pack_move_y_mm(_RIGHT_SIGN * mm), timeout=10.0)
+        if d == "left":
+            return self.send(pack_move_y_mm(-_RIGHT_SIGN * mm), timeout=10.0)
+        raise PackError("未知方向: %r" % direction)
+
     def spin(self, direction, deg):
+        """旋转 `deg` 度，**支持小数（1/100° 精度）**。
+
+        ★三条路，按能力从高到低选（2026-11-19 重排）：
+            ① `SPIN_USE_CDEG` → 0x25，int32 **1/100°**（本组固件 26091601TEST 有）
+               ⇒ 180° 一次发得出去；残差 0.6° 也能命令 → 陀螺闭环能压到 ±0.3°
+            ② `SPIN_USE_MDEG` → 0x0E，int16 0.1°（**本组固件没有，留作别的固件用**）
+            ③ 都没有 → 0x03，int8 整度（上限 ±127°、截断）
+        为什么必须优先 ①：② 的固件没有时，③ 会让
+          · `car.spin(180)` 抛 PackError（陀螺闭环一次要发 180°）
+          · `car.spin(0.6)` 截断成 0（残差修不动）
+        ⚠️ 想强制回老行为（整度）用 `spin_int()`。
+        """
+        s = _SPIN_SIGN.get(str(direction).lower())
+        if s is None:
+            raise PackError("自旋方向只能是 cw/ccw")
+        if SPIN_USE_CDEG:
+            return self.send(pack_rotate_cdeg(s * round(float(deg) * 100)),
+                             timeout=12.0)
+        if SPIN_USE_MDEG:
+            return self.send(pack_rotate_mdeg(s * round(float(deg) * 10)), timeout=12.0)
+        return self.send(pack_rotate_deg(s * abs(int(deg))), timeout=12.0)
+
+    def spin_int(self, direction, deg):
+        """老版整度旋转（0x03，int8）—— 留着手动对比/回退用。"""
         s = _SPIN_SIGN.get(str(direction).lower())
         if s is None:
             raise PackError("自旋方向只能是 cw/ccw")

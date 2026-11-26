@@ -1,0 +1,47 @@
+[project]
+name = "cylinder-vision"
+version = "0.1.0"
+description = "RDK X5 上位机视觉子系统：黑色 PETG 圆柱障碍物识别与单目测距"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=2.3.1",
+    "ruff>=0.16.8",
+    "pytest>=9.1.1",
+    "opencv-python>=4.12.0",
+    "numpy>=2.0",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+# doc/ 下是 Markdown 需求文档，其中的 Python 代码片段不需要被当作源码格式化
+extend-exclude = [".venv", ".uv", "doc", "runs", "datasets", "weights"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "RUF"]
+# RUF001~RUF003：中文注释/字符串中的全角标点，本项目注释统一用中文，属误报
+# UP031：本工程统一使用 %-格式化（多参数或带宽度/精度时比 f-string 更紧凑，且与既有工程一致）
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "UP031"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.10"
+warn_unused_configs = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+exclude = ["\\.venv/", "\\.uv/", "runs/", "datasets/", "weights/"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra -q"

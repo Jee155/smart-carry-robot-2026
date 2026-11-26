@@ -43,7 +43,9 @@ ROUTE_DEFAULT = {
     "to_material_fwd_cm": 80,       # 前进进原料区
     "material_pitch_cm": 35,        # 原料区相邻物料间距
     "to_process_fwd_cm": 70,        # 出原料区前进
-    "spin_deg": 90,                 # 原地自旋
+    # ★2026-09-28：语义 = **真实度数**（要求固件 STEPS_PER_DEGREE=36）。
+    #   该行原本是 51 —— 等价于"上位机填 63.3 才转 90°"；已更正，见 26091601TEST/CLEAN/car_config.h。
+    "spin_deg": 90,                 # 原地自旋（顺时针，真实度数）
     "enter_process_fwd_cm": 50,     # 自旋后进加工区
     "target_pitch_cm": 35,          # 加工区相邻靶位间距
     "to_finish_fwd_cm": 60,         # 出加工区前进

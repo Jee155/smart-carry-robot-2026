@@ -182,9 +182,33 @@ class Car:
         self.log("  → 右移 %.0fcm" % cm)
         self._chassis_timed("右移%.0fcm" % cm, self.lower.move, "right", cm)
 
+    # ==================================================================
+    # 毫米级平移（★2026-09-29 新增）—— 给"视觉对中"这类微调用
+    # ==================================================================
+    # 为什么要有它：厘米版一路走到下位机是 `abs(int(cm))`，**0.5cm 会被截断成 0 → 车不动**，
+    #   于是对中永远只能精确到 ±1cm；实车表现为"偏差 6 轮不变、一动不动"。
+    # mm 版走协议 0x05/0x06（固件 chassis.c 的 Chassis_MoveX_mm，STEPS_PER_MM=10），
+    #   能精确到 1mm。
+    # ⚠️ 单次上限 ±127mm（协议字段是 int8），别拿它跑长距离 —— 长距离仍用上面的 cm 版。
+    def fwd_mm(self, mm):
+        self.log("  → 前进 %dmm" % mm)
+        self._chassis_timed("前进%dmm" % mm, self.lower.move_mm, "fwd", mm)
+
+    def back_mm(self, mm):
+        self.log("  → 后退 %dmm" % mm)
+        self._chassis_timed("后退%dmm" % mm, self.lower.move_mm, "back", mm)
+
+    def left_mm(self, mm):
+        self.log("  → 左移 %dmm" % mm)
+        self._chassis_timed("左移%dmm" % mm, self.lower.move_mm, "left", mm)
+
+    def right_mm(self, mm):
+        self.log("  → 右移 %dmm" % mm)
+        self._chassis_timed("右移%dmm" % mm, self.lower.move_mm, "right", mm)
+
     def spin(self, deg, ccw=False):
-        self.log("  → 原地%s自旋 %.0f°" % ("逆" if ccw else "顺", deg))
-        self._chassis_timed("自旋%.0f°" % deg, self.lower.spin,
+        self.log("  → 原地%s自旋 %.1f°" % ("逆" if ccw else "顺", deg))
+        self._chassis_timed("自旋%.1f°" % deg, self.lower.spin,
                             "ccw" if ccw else "cw", deg)
 
     def goto_cm(self, target_cm, tag=""):

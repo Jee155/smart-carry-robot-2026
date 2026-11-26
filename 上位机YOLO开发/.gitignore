@@ -1,0 +1,37 @@
+# 虚拟环境与工具缓存（由 uv 管理）
+.venv/
+.uv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# 类型检查 / 静态检查 / 测试缓存
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# 训练与实验产物
+runs/
+weights/
+*.pt
+*.onnx
+*.bin
+
+# 采集的原始数据与标注数据（体积大，不入库）
+data/raw/
+data/labeled/
+datasets/
+
+# 本机专属配置（标定结果、相机参数实测值）
+config/*.local.yaml
+
+# 摄像头参数实测脚本的输出
+probe_out/
+
+# 编辑器
+.vscode/
+.idea/

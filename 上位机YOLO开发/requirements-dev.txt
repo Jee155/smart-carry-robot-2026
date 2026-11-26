@@ -1,0 +1,9 @@
+# 开发工具依赖（本文件仅用于复现开发环境，运行环境依赖见 pyproject.toml）
+mypy==2.3.1
+ruff==0.16.8
+pytest==9.1.1
+
+# 注意：本机装到的是 OpenCV 5.0.x，而 RDK X5 官方镜像自带的 cv2 是 4.x。
+# 若希望与板上严格一致，可改为：opencv-python==4.12.0.88
+opencv-python==5.0.0.93
+numpy==2.2.6
